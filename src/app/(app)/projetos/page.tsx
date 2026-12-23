@@ -8,7 +8,7 @@ import { fetchClients, fetchConditions, fetchProjects } from "@/lib/data";
 import { useQuery, usePagination } from "@/lib/hooks";
 import { formatBRL, formatCNPJ, formatDate, onlyDigits } from "@/lib/format";
 import { normalize } from "@/lib/utils";
-import { PROJECT_TYPES } from "@/lib/types";
+import { useProjectTypes } from "@/lib/project-types";
 import { Badge, Button, Card, EmptyState, ErrorBox, Input, PageHeader, Pagination, ProgressBar, Select, Spinner } from "@/components/ui";
 import { ProjectDialog } from "@/components/forms/project-dialogs";
 import { ExportMenu } from "@/components/export-menu";
@@ -17,6 +17,7 @@ const STATUS_TEXT = { ativo: "Ativo", concluido: "Concluído", cancelado: "Cance
 
 export default function ProjetosPage() {
   const router = useRouter();
+  const projectTypes = useProjectTypes();
   const { data, error, loading, reload } = useQuery(async () => {
     const [projects, clients, conditions] = await Promise.all([fetchProjects(), fetchClients(), fetchConditions()]);
     return { projects, clients, conditions };
@@ -66,7 +67,7 @@ export default function ProjetosPage() {
           </div>
           <Select value={type} onChange={(e) => setType(e.target.value)} aria-label="Filtrar por projeto">
             <option value="">Todos os projetos</option>
-            {PROJECT_TYPES.map((t) => (
+            {projectTypes.all.map((t) => (
               <option key={t}>{t}</option>
             ))}
           </Select>

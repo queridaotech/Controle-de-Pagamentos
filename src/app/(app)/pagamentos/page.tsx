@@ -7,7 +7,8 @@ import { useQuery, usePagination } from "@/lib/hooks";
 import { addDaysISO, formatBRL, formatCNPJ, formatDate, onlyDigits, todayISO } from "@/lib/format";
 import { ALL_STATUSES, STATUS_LABEL } from "@/lib/status";
 import { normalize, cn } from "@/lib/utils";
-import { PROJECT_TYPES, type InstallmentRow, type InstallmentStatus } from "@/lib/types";
+import { useProjectTypes } from "@/lib/project-types";
+import { type InstallmentRow, type InstallmentStatus } from "@/lib/types";
 import { Card, EmptyState, ErrorBox, Input, PageHeader, Pagination, Select, Spinner } from "@/components/ui";
 import { InstallmentsTable } from "@/components/installments-table";
 import { PaymentDialog } from "@/components/forms/payment-dialog";
@@ -25,6 +26,7 @@ const QUICK: { key: Quick; label: string }[] = [
 
 export default function PagamentosPage() {
   const today = todayISO();
+  const projectTypes = useProjectTypes();
   const { data, error, loading, reload } = useQuery(async () => {
     const [installments, projects] = await Promise.all([fetchInstallments(), fetchProjects()]);
     return { installments, totals: new Map(projects.map((p) => [p.id, p.total_value])) };
@@ -136,7 +138,7 @@ export default function PagamentosPage() {
           </Select>
           <Select value={projectType} onChange={(e) => setProjectType(e.target.value)} aria-label="Filtrar por projeto">
             <option value="">Todos os projetos</option>
-            {PROJECT_TYPES.map((t) => (
+            {projectTypes.all.map((t) => (
               <option key={t}>{t}</option>
             ))}
           </Select>

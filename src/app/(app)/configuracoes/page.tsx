@@ -2,17 +2,17 @@
 
 import { useEffect, useState } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
-import { fetchAudit, fetchConditions, fetchProfiles, rpc } from "@/lib/data";
+import { fetchAudit, fetchConditions, fetchProfiles, fetchProjectTypes, rpc } from "@/lib/data";
 import { getSupabase } from "@/lib/supabase/client";
 import { useQuery } from "@/lib/hooks";
 import { describeAudit } from "@/lib/audit";
 import { friendlyError, cn } from "@/lib/utils";
-import type { PaymentCondition, Profile } from "@/lib/types";
+import type { PaymentCondition, Profile, ProjectTypeRow } from "@/lib/types";
 import { useAuth } from "@/components/auth";
 import { Badge, Button, Card, ConfirmDialog, EmptyState, ErrorBox, Field, IconButton, Input, Modal, PageHeader, Select, Spinner, Textarea } from "@/components/ui";
 import { useToast } from "@/components/toast";
 
-type Tab = "condicoes" | "usuarios" | "historico" | "demo";
+type Tab = "condicoes" | "tipos" | "usuarios" | "historico" | "demo";
 
 const round4 = (n: number) => Math.round(n * 10000) / 10000;
 
@@ -528,13 +528,157 @@ function Demo({ isAdmin }: { isAdmin: boolean }) {
   );
 }
 
+/* ------------------------------------------------------------- Tipos de projeto */
+function TypeDialog({ open, item, onClose, onSaved }: { open: boolean; item: ProjectTypeRow | null; onClose: () => void; onSaved: () => void }) {
+  const toast = useToast();
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setName(item?.name ?? "");
+    setError(null);
+  }, [open, item]);
+
+  async function save() {
+    const clean = name.trim().replace(/\s+/g, " ");
+    if (!clean) return setError("Informe o nome do tipo de projeto.");
+    setBusy(true);
+    const supabase = getSupabase();
+    let err: { message: string } | null = null;
+    if (item) {
+      if (clean !== item.name) {
+        try {
+          await rpc("rename_project_type", { p_id: item.id, p_name: clean });
+        } catch (e) {
+          err = { message: e instanceof Error ? e.message : String(e) };
+        }
+      }
+    } else {
+      const { data: last } = await supabase.from("project_types").select("sort_order").order("sort_order", { ascending: false }).limit(1);
+      const next = ((last?.[0]?.sort_order as number | undefined) ?? 0) + 1;
+      ({ error: err } = await supabase.from("project_types").insert({ name: clean, sort_order: next }));
+    }
+    setBusy(false);
+    if (err) return setError(err.message.includes("project_types_name_key") ? "Já existe um tipo de projeto com este nome." : friendlyError(err));
+    toast.ok(item ? "Tipo de projeto atualizado." : "Tipo de projeto cadastrado.");
+    onSaved();
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={item ? "Editar tipo de projeto" : "Novo tipo de projeto"}
+      description={item ? "Ao renomear, os projetos que usam este tipo também passam a exibir o novo nome." : "Ele ficará disponível ao cadastrar novos projetos."}
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>Cancelar</Button>
+          <Button loading={busy} onClick={save}>Salvar</Button>
+        </>
+      }
+    >
+      <Field label="Nome do tipo de projeto">
+        <Input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} placeholder="Ex.: Auditoria de Fornecedores" autoFocus />
+      </Field>
+      {error && <ErrorBox message={error} />}
+    </Modal>
+  );
+}
+
+function ProjectTypes({ isAdmin }: { isAdmin: boolean }) {
+  const toast = useToast();
+  const { data, error, loading, reload } = useQuery(async () => {
+    const [types, projects] = await Promise.all([fetchProjectTypes(), getSupabase().from("projects").select("project_type")]);
+    const usage = new Map<string, number>();
+    ((projects.data ?? []) as { project_type: string }[]).forEach((p) => usage.set(p.project_type, (usage.get(p.project_type) ?? 0) + 1));
+    return { types, usage };
+  });
+  const [dialog, setDialog] = useState<{ open: boolean; item: ProjectTypeRow | null }>({ open: false, item: null });
+  const [toDelete, setToDelete] = useState<ProjectTypeRow | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function toggle(t: ProjectTypeRow) {
+    const { error } = await getSupabase().from("project_types").update({ active: !t.active }).eq("id", t.id);
+    if (error) return toast.error(friendlyError(error));
+    void reload();
+  }
+
+  async function remove() {
+    if (!toDelete) return;
+    setBusy(true);
+    const { error } = await getSupabase().from("project_types").delete().eq("id", toDelete.id);
+    setBusy(false);
+    setToDelete(null);
+    if (error) return toast.error(friendlyError(error));
+    toast.ok("Tipo de projeto excluído.");
+    void reload();
+  }
+
+  return (
+    <Card>
+      <div className="flex flex-wrap items-center justify-between gap-3 p-5">
+        <div>
+          <h2 className="text-[15px] font-bold">Tipos de projeto</h2>
+          <p className="text-sm text-muted">Opções disponíveis ao cadastrar projetos. Somente administradores podem alterar.</p>
+        </div>
+        {isAdmin && (
+          <Button onClick={() => setDialog({ open: true, item: null })}>
+            <Plus className="h-4 w-4" /> Novo tipo
+          </Button>
+        )}
+      </div>
+      {error && (
+        <div className="px-5 pb-5">
+          <ErrorBox message={error.includes("project_types") ? "A tabela de tipos de projeto ainda não foi criada no banco. Execute a migração 09 (veja o README)." : error} onRetry={reload} />
+        </div>
+      )}
+      {loading && !data && <Spinner />}
+      {data && data.types.length === 0 && <EmptyState title="Nenhum tipo cadastrado" />}
+      {data && data.types.length > 0 && (
+        <ul className="divide-y divide-line border-t border-line">
+          {data.types.map((t) => {
+            const used = data.usage.get(t.name) ?? 0;
+            return (
+              <li key={t.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+                <div className="min-w-0">
+                  <p className="font-semibold">
+                    {t.name} {!t.active && <Badge tone="amber">inativo</Badge>}
+                  </p>
+                  <p className="mt-0.5 text-sm text-muted">{used === 0 ? "Nenhum projeto" : `${used} projeto${used > 1 ? "s" : ""}`}</p>
+                </div>
+                {isAdmin && (
+                  <div className="flex items-center gap-1">
+                    <Button variant="ghost" size="sm" onClick={() => toggle(t)}>
+                      {t.active ? "Desativar" : "Ativar"}
+                    </Button>
+                    <IconButton aria-label="Editar tipo" onClick={() => setDialog({ open: true, item: t })}>
+                      <Pencil className="h-4 w-4" />
+                    </IconButton>
+                    <IconButton aria-label="Excluir tipo" disabled={used > 0} title={used > 0 ? "Em uso: desative em vez de excluir" : undefined} onClick={() => setToDelete(t)}>
+                      <Trash2 className="h-4 w-4" />
+                    </IconButton>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <TypeDialog open={dialog.open} item={dialog.item} onClose={() => setDialog({ open: false, item: null })} onSaved={() => { setDialog({ open: false, item: null }); void reload(); }} />
+      <ConfirmDialog open={!!toDelete} title="Excluir tipo de projeto?" message={`“${toDelete?.name}” será removido da lista. Tipos já usados por projetos não podem ser excluídos; neste caso, desative.`} confirmLabel="Excluir" danger loading={busy} onClose={() => setToDelete(null)} onConfirm={remove} />
+    </Card>
+  );
+}
+
 /* ------------------------------------------------------------------------ Página */
 export default function ConfiguracoesPage() {
   const { profile, isAdmin } = useAuth();
   const [tab, setTab] = useState<Tab>("condicoes");
   const tabs: { key: Tab; label: string }[] = [
     { key: "condicoes", label: "Condições de pagamento" },
-    ...(isAdmin ? [{ key: "usuarios" as Tab, label: "Usuários" }] : []),
+    ...(isAdmin ? [{ key: "tipos" as Tab, label: "Tipos de projeto" }, { key: "usuarios" as Tab, label: "Usuários" }] : []),
     { key: "historico", label: "Histórico" },
     { key: "demo", label: "Dados de demonstração" },
   ];
@@ -549,6 +693,7 @@ export default function ConfiguracoesPage() {
         ))}
       </div>
       {tab === "condicoes" && <Conditions isAdmin={isAdmin} />}
+      {tab === "tipos" && isAdmin && <ProjectTypes isAdmin={isAdmin} />}
       {tab === "usuarios" && <Users isAdmin={isAdmin} selfId={profile?.id} />}
       {tab === "historico" && <History />}
       {tab === "demo" && <Demo isAdmin={isAdmin} />}

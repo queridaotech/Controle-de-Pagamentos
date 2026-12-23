@@ -1,5 +1,6 @@
 export type InstallmentStatus = "a_vencer" | "vence_hoje" | "atrasado" | "parcial" | "pago" | "cancelado";
 
+/** Tipos iniciais; a lista oficial vem da tabela project_types (Configurações → Tipos de projeto). */
 export const PROJECT_TYPES = [
   "CRC Petrobras",
   "Consultoria CRC",
@@ -8,7 +9,15 @@ export const PROJECT_TYPES = [
   "Cadastros Corporativos",
   "Suporte Pontual",
 ] as const;
-export type ProjectType = (typeof PROJECT_TYPES)[number];
+export type ProjectType = string;
+
+export interface ProjectTypeRow {
+  id: string;
+  name: string;
+  active: boolean;
+  sort_order: number;
+  created_at: string;
+}
 
 export interface ClientRow {
   id: string;

@@ -26,7 +26,7 @@ Plataforma web interna para gestão de **clientes, projetos comerciais e control
 
 1. Crie um projeto em <https://supabase.com> (ou use o existente).
 2. Aplique as migrations **na ordem** (SQL Editor do Supabase, ou `supabase db push`):
-   `supabase/migrations/20261030000001_schema.sql` → `…02_views.sql` → `…03_functions.sql` → `…04_seed_conditions.sql` → `…05_harden_functions.sql` → `…06_user_management.sql` → `…07_admin_update_user.sql` → `…08_project_invoice.sql`.
+   `supabase/migrations/20261030000001_schema.sql` → `…02_views.sql` → `…03_functions.sql` → `…04_seed_conditions.sql` → `…05_harden_functions.sql` → `…06_user_management.sql` → `…07_admin_update_user.sql` → `…08_project_invoice.sql` → `…09_project_types.sql` (tipos de projeto cadastráveis em Configurações → Tipos de projeto, somente administradores).
 3. Em **Authentication → Providers → Email**: mantenha e-mail/senha ativo. Depois de criar os usuários da equipe, considere **desativar “Allow new users to sign up”** para impedir novos cadastros externos.
 4. Em **Project Settings → API**, copie a **Project URL** e a chave **anon / publishable** (nunca use a `service_role` no front-end).
 

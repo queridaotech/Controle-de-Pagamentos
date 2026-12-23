@@ -7,7 +7,8 @@ import { addDaysISO, formatBRL, formatCNPJ, formatDate, parseMoney, todayISO } f
 import { applyPercents, fromCents, generateSchedule, splitCents, toCents, validateSchedule, type ScheduleRow } from "@/lib/installments";
 import { friendlyError } from "@/lib/utils";
 import { removeInvoiceFile, uploadInvoice } from "@/lib/invoices";
-import { PROJECT_TYPES, type InstallmentRow, type PaymentCondition, type ProjectRow, type ProjectType } from "@/lib/types";
+import { useProjectTypes } from "@/lib/project-types";
+import { type InstallmentRow, type PaymentCondition, type ProjectRow, type ProjectType } from "@/lib/types";
 import { Button, Field, Input, Modal, Select, Textarea } from "../ui";
 import { useToast } from "../toast";
 import { ScheduleEditor } from "./schedule-editor";
@@ -36,9 +37,11 @@ export function ProjectDialog({
 }) {
   const toast = useToast();
   const activeConditions = useMemo(() => conditions.filter((c) => c.active), [conditions]);
+  const projectTypes = useProjectTypes();
 
   const [clientId, setClientId] = useState("");
-  const [type, setType] = useState<ProjectType>(PROJECT_TYPES[0]);
+  const [typeSel, setType] = useState<ProjectType>("");
+  const type = typeSel || projectTypes.active[0] || "";
   const [startDate, setStartDate] = useState(todayISO());
   const [firstDue, setFirstDue] = useState(todayISO());
   const [firstDueTouched, setFirstDueTouched] = useState(false);
@@ -57,7 +60,7 @@ export function ProjectDialog({
   useEffect(() => {
     if (!open) return;
     setClientId(defaultClientId ?? "");
-    setType(PROJECT_TYPES[0]);
+    setType("");
     setStartDate(todayISO());
     setFirstDue(todayISO());
     setFirstDueTouched(false);
@@ -88,6 +91,7 @@ export function ProjectDialog({
   async function save() {
     setError(null);
     if (!clientId) return setError("Selecione o cliente.");
+    if (!type) return setError("Selecione o tipo de projeto.");
     if (!totalNum) return setError("Informe o valor total do projeto.");
     const check = validateSchedule(totalNum, rows);
     if (!check.ok) return setError(check.errors.join(" "));
@@ -159,7 +163,7 @@ export function ProjectDialog({
         </Field>
         <Field label="Projeto">
           <Select value={type} onChange={(e) => setType(e.target.value as ProjectType)}>
-            {PROJECT_TYPES.map((t) => (
+            {projectTypes.active.map((t) => (
               <option key={t}>{t}</option>
             ))}
           </Select>
@@ -210,7 +214,8 @@ export function ProjectDialog({
  * ========================================================================= */
 export function EditProjectDialog({ project, onClose, onSaved }: { project: ProjectRow | null; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
-  const [type, setType] = useState<ProjectType>(PROJECT_TYPES[0]);
+  const projectTypes = useProjectTypes();
+  const [type, setType] = useState<ProjectType>("");
   const [status, setStatus] = useState<ProjectRow["status"]>("ativo");
   const [startDate, setStartDate] = useState("");
   const [notes, setNotes] = useState("");
@@ -288,7 +293,7 @@ export function EditProjectDialog({ project, onClose, onSaved }: { project: Proj
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Projeto">
           <Select value={type} onChange={(e) => setType(e.target.value as ProjectType)}>
-            {PROJECT_TYPES.map((t) => (
+            {projectTypes.forSelect(project?.project_type).map((t) => (
               <option key={t}>{t}</option>
             ))}
           </Select>

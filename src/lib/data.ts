@@ -6,6 +6,7 @@ import type {
   PaymentCondition,
   PaymentRow,
   ProjectRow,
+  ProjectTypeRow,
   Profile,
 } from "./types";
 
@@ -51,6 +52,12 @@ export async function fetchConditions(): Promise<PaymentCondition[]> {
   const { data, error } = await getSupabase().from("payment_conditions").select("*").order("created_at");
   if (error) throw new Error(error.message);
   return (data ?? []) as PaymentCondition[];
+}
+
+export async function fetchProjectTypes(): Promise<ProjectTypeRow[]> {
+  const { data, error } = await getSupabase().from("project_types").select("*").order("sort_order").order("name");
+  if (error) throw new Error(error.message);
+  return (data ?? []) as ProjectTypeRow[];
 }
 
 export async function fetchProfiles(): Promise<Profile[]> {

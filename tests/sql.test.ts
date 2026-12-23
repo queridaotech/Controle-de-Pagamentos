@@ -31,6 +31,11 @@ before(async () => {
       $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
     grant usage on schema auth to authenticated;
     grant execute on function auth.uid() to authenticated;
+    create schema storage;
+    create table storage.buckets (id text primary key, name text, public boolean default false, file_size_limit bigint, allowed_mime_types text[]);
+    create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text);
+    alter table storage.objects enable row level security;
+    grant usage on schema storage to authenticated;
   `);
   for (const f of readdirSync(dir).sort()) {
     const sql = readFileSync(join(dir, f), "utf8").replace(/create extension if not exists pgcrypto;/i, "");
@@ -206,4 +211,34 @@ test("dados de demonstração: carregam e removem sem afetar dados reais", async
   await db.query(`select remove_demo_data()`);
   assert.equal((await one<{ n: number }>(`select count(*)::int n from clients where is_demo`)).n, 0);
   assert.equal((await one<{ n: number }>(`select count(*)::int n from clients where cnpj = '11222333000181'`)).n, 1);
+});
+
+test("tipos de projeto: só admin cadastra; tipo precisa existir; renomear e excluir seguem as regras", async () => {
+  await asUser(USER_A);
+  assert.equal((await one<{ n: number }>(`select count(*)::int n from project_types`)).n, 6);
+  await db.query(`insert into project_types (name, sort_order) values ('Auditoria de Fornecedores', 7)`);
+  await assert.rejects(db.query(`insert into project_types (name) values ('  auditoria de fornecedores ')`)); // duplicado
+  const cli = await one<{ id: string }>(`select id from clients limit 1`);
+  const mk = (t: string) =>
+    db.query(`select create_project('${cli.id}', $1, current_date, 1000, current_date, null, null, '[{"label":"Sinal","percent":100,"amount":1000,"due_date":"2030-01-01"}]'::jsonb)`, [t]);
+  await assert.rejects(mk("Tipo Inexistente"));
+  await mk("Auditoria de Fornecedores");
+  // em uso: não exclui
+  await assert.rejects(db.query(`delete from project_types where name = 'Auditoria de Fornecedores'`));
+  // renomear atualiza os projetos
+  const t = await one<{ id: string }>(`select id from project_types where name = 'Auditoria de Fornecedores'`);
+  await db.query(`select rename_project_type('${t.id}', 'Auditoria Técnica')`);
+  assert.equal((await one<{ n: number }>(`select count(*)::int n from projects where project_type = 'Auditoria Técnica'`)).n, 1);
+  // colaborador ativo: lê, mas não altera
+  await db.exec(`reset role; update profiles set active = true where id = '${USER_B}';`);
+  await asUser(USER_B);
+  assert.equal((await one<{ n: number }>(`select count(*)::int n from project_types`)).n, 7);
+  await assert.rejects(db.query(`insert into project_types (name) values ('Hack')`));
+  await assert.rejects(db.query(`select rename_project_type('${t.id}', 'Outro')`));
+  await db.exec(`reset role; update profiles set active = false where id = '${USER_B}';`);
+  await asUser(USER_A);
+  // limpeza do projeto de teste para não afetar os demais testes
+  await db.query(`delete from installments where project_id in (select id from projects where project_type = 'Auditoria Técnica')`);
+  await db.query(`delete from projects where project_type = 'Auditoria Técnica'`);
+  await db.query(`delete from project_types where name = 'Auditoria Técnica'`);
 });
