@@ -16,6 +16,7 @@ import { InstallmentsTable } from "@/components/installments-table";
 import { PaymentDialog } from "@/components/forms/payment-dialog";
 import { InstallmentDialog } from "@/components/forms/installment-dialog";
 import { EditProjectDialog, RecalcDialog } from "@/components/forms/project-dialogs";
+import { removeInvoiceFile } from "@/lib/invoices";
 import { useInvoiceActions } from "@/components/forms/invoice-fields";
 import { useToast } from "@/components/toast";
 
@@ -91,10 +92,24 @@ export default function ProjetoDetalhePage({ params }: { params: Promise<{ id: s
 
   async function remove() {
     setBusy(true);
-    const { error } = await getSupabase().from("projects").delete().eq("id", id);
+    const sb = getSupabase();
+    // 1) pagamentos das parcelas do projeto (a tabela de parcelas os protege contra exclusão direta)
+    const ids = installments.map((i) => i.id);
+    if (ids.length > 0) {
+      const { error: payErr } = await sb.from("payments").delete().in("installment_id", ids);
+      if (payErr) {
+        setBusy(false);
+        setDeleting(false);
+        return toast.error(friendlyError(payErr));
+      }
+    }
+    // 2) projeto (as parcelas são removidas em cascata)
+    const { error } = await sb.from("projects").delete().eq("id", id);
     setBusy(false);
     setDeleting(false);
     if (error) return toast.error(friendlyError(error));
+    // 3) PDF da nota fiscal, se houver (melhor esforço)
+    await removeInvoiceFile(project.invoice_file_path);
     toast.ok("Projeto excluído.");
     router.push("/projetos");
   }
@@ -115,7 +130,7 @@ export default function ProjetoDetalhePage({ params }: { params: Promise<{ id: s
             <Button variant="secondary" onClick={() => setRecalc(true)}>
               <Calculator className="h-4 w-4" /> Alterar valor / recalcular parcelas
             </Button>
-            <Button variant="danger" disabled={hasPayments} title={hasPayments ? "Projetos com pagamentos não podem ser excluídos; altere a situação para Cancelado." : undefined} onClick={() => setDeleting(true)}>
+            <Button variant="danger" onClick={() => setDeleting(true)}>
               <Trash2 className="h-4 w-4" /> Excluir
             </Button>
           </>
@@ -221,7 +236,7 @@ export default function ProjetoDetalhePage({ params }: { params: Promise<{ id: s
           void reload();
         }}
       />
-      <ConfirmDialog open={deleting} title="Excluir projeto?" message="O projeto e todo o seu cronograma de parcelas serão removidos. A exclusão fica registrada no histórico." confirmLabel="Excluir projeto" danger loading={busy} onClose={() => setDeleting(false)} onConfirm={remove} />
+      <ConfirmDialog open={deleting} title="Excluir projeto?" message={`O projeto, as ${installments.length} parcela(s)${hasPayments ? `, ${payments.length} pagamento(s) registrado(s) (${formatBRL(project.total_received)} recebidos)` : ""} e a nota fiscal anexada serão excluídos definitivamente. Os valores deixam de aparecer no dashboard e nos relatórios. Esta ação não pode ser desfeita.`} confirmLabel="Excluir projeto" danger loading={busy} onClose={() => setDeleting(false)} onConfirm={remove} />
     </>
   );
 }
