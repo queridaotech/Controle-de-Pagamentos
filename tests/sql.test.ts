@@ -242,3 +242,46 @@ test("tipos de projeto: só admin cadastra; tipo precisa existir; renomear e exc
   await db.query(`delete from projects where project_type = 'Auditoria Técnica'`);
   await db.query(`delete from project_types where name = 'Auditoria Técnica'`);
 });
+
+test("responsável: colaborador só vê/gerencia seus projetos; administrador vê tudo e atribui", async () => {
+  const sched = `'[{"label":"Sinal","percent":100,"amount":500,"due_date":"2030-01-01"}]'::jsonb`;
+  await asUser(USER_A);
+  const cli = await one<{ id: string }>(`select id from clients limit 1`);
+  const totalBefore = (await one<{ n: number }>(`select count(*)::int n from projects`)).n;
+  const pa = await one<{ id: string }>(`select create_project('${cli.id}', 'Treinamento', current_date, 500, current_date, null, null, ${sched}) as id`);
+  assert.equal((await one<{ owner_id: string }>(`select owner_id from projects where id = '${pa.id}'`)).owner_id, USER_A);
+
+  await db.exec(`reset role; update profiles set active = true where id = '${USER_B}';`);
+  await asUser(USER_B);
+  // colaborador cria: fica no nome dele, mesmo tentando indicar outro responsável
+  const pb = await one<{ id: string }>(`select create_project('${cli.id}', 'Suporte Pontual', current_date, 500, current_date, null, null, ${sched}) as id`);
+  assert.equal((await one<{ owner_id: string }>(`select owner_id from projects where id = '${pb.id}'`)).owner_id, USER_B);
+  // enxerga só o seu: projetos, parcelas, pagamentos, view, histórico
+  assert.deepEqual((await db.query<{ id: string }>(`select id from projects`)).rows.map((r) => r.id), [pb.id]);
+  assert.deepEqual((await db.query<{ id: string }>(`select id from projects_view`)).rows.map((r) => r.id), [pb.id]);
+  assert.equal((await one<{ n: number }>(`select count(*)::int n from installments where project_id = '${pa.id}'`)).n, 0);
+  assert.equal((await one<{ n: number }>(`select count(*)::int n from installments_view where project_id = '${pa.id}'`)).n, 0);
+  assert.equal((await one<{ n: number }>(`select count(*)::int n from audit_log where record_id = '${pa.id}'`)).n, 0);
+  // não altera projeto alheio nem reatribui o próprio
+  await db.query(`update projects set notes = 'x' where id = '${pa.id}'`);
+  assert.equal((await one<{ notes: string | null }>(`select notes from projects_view where id = '${pb.id}'`)).notes, null);
+  await assert.rejects(db.query(`update projects set owner_id = '${USER_A}' where id = '${pb.id}'`));
+  await assert.rejects(db.query(`insert into installments (project_id, number, label, amount, due_date) values ('${pa.id}', 9, 'x', 1, current_date)`));
+  assert.equal((await one<{ n: number }>(`select count(*)::int n from projects where id = '${pa.id}' and notes = 'x'`)).n, 0);
+
+  // administrador vê tudo e atribui o projeto dele ao colaborador
+  await asUser(USER_A);
+  assert.equal((await one<{ n: number }>(`select count(*)::int n from projects`)).n, totalBefore + 2);
+  await db.query(`update projects set owner_id = '${USER_B}' where id = '${pa.id}'`);
+  assert.equal((await one<{ owner_id: string }>(`select owner_id from projects_view where id = '${pa.id}'`)).owner_id, USER_B);
+  await asUser(USER_B);
+  assert.equal((await one<{ n: number }>(`select count(*)::int n from projects where id in ('${pa.id}','${pb.id}')`)).n, 2);
+  assert.equal((await one<{ n: number }>(`select count(*)::int n from installments where project_id = '${pa.id}'`)).n, 1);
+
+  // limpeza
+  await asUser(USER_A);
+  await db.query(`delete from installments where project_id in ('${pa.id}','${pb.id}')`);
+  await db.query(`delete from projects where id in ('${pa.id}','${pb.id}')`);
+  await db.exec(`reset role; update profiles set active = false where id = '${USER_B}';`);
+  await asUser(USER_A);
+});

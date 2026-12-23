@@ -59,6 +59,8 @@ export interface ProjectRow {
   invoice_number: string | null;
   invoice_file_path: string | null;
   invoice_file_name: string | null;
+  owner_id: string | null;
+  owner_name: string | null;
 }
 
 export interface InstallmentRow {

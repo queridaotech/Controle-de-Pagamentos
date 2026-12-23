@@ -9,6 +9,7 @@ import { useQuery, usePagination } from "@/lib/hooks";
 import { formatBRL, formatCNPJ, formatDate, onlyDigits } from "@/lib/format";
 import { normalize } from "@/lib/utils";
 import { useProjectTypes } from "@/lib/project-types";
+import { useAuth } from "@/components/auth";
 import { Badge, Button, Card, EmptyState, ErrorBox, Input, PageHeader, Pagination, ProgressBar, Select, Spinner } from "@/components/ui";
 import { ProjectDialog } from "@/components/forms/project-dialogs";
 import { ExportMenu } from "@/components/export-menu";
@@ -18,6 +19,8 @@ const STATUS_TEXT = { ativo: "Ativo", concluido: "Concluído", cancelado: "Cance
 export default function ProjetosPage() {
   const router = useRouter();
   const projectTypes = useProjectTypes();
+  const { isAdmin } = useAuth();
+  const [owner, setOwner] = useState("");
   const { data, error, loading, reload } = useQuery(async () => {
     const [projects, clients, conditions] = await Promise.all([fetchProjects(), fetchClients(), fetchConditions()]);
     return { projects, clients, conditions };
@@ -34,9 +37,15 @@ export default function ProjetosPage() {
       (p) =>
         (!q || normalize(p.client_name).includes(q) || (digits.length > 0 && p.cnpj.includes(digits))) &&
         (!type || p.project_type === type) &&
+        (!owner || p.owner_id === owner) &&
         (!status || p.status === status),
     );
-  }, [data, search, type, status]);
+  }, [data, search, type, status, owner]);
+  const ownerOptions = useMemo(() => {
+    const m = new Map<string, string>();
+    (data?.projects ?? []).forEach((p) => p.owner_id && m.set(p.owner_id, p.owner_name ?? "Usuário"));
+    return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1], "pt-BR"));
+  }, [data]);
   const pg = usePagination(filtered, 15);
 
   return (
@@ -60,7 +69,7 @@ export default function ProjetosPage() {
       />
 
       <Card>
-        <div className="grid gap-3 border-b border-line p-4 sm:grid-cols-[1fr_200px_170px]">
+        <div className={`grid gap-3 border-b border-line p-4 sm:grid-cols-[1fr_200px_170px]${isAdmin ? " lg:grid-cols-[1fr_200px_200px_170px]" : ""}`}>
           <div className="relative">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
             <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar por cliente ou CNPJ" className="pl-10" aria-label="Buscar projetos" />
@@ -71,6 +80,16 @@ export default function ProjetosPage() {
               <option key={t}>{t}</option>
             ))}
           </Select>
+          {isAdmin && (
+            <Select value={owner} onChange={(e) => setOwner(e.target.value)} aria-label="Filtrar por responsável">
+              <option value="">Todos os responsáveis</option>
+              {ownerOptions.map(([id, name]) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </Select>
+          )}
           <Select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filtrar por situação">
             <option value="">Todas as situações</option>
             <option value="ativo">Ativo</option>
@@ -106,11 +125,12 @@ export default function ProjetosPage() {
         {filtered.length > 0 && (
           <>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[980px] text-sm">
+              <table className="w-full min-w-[1080px] text-sm">
                 <thead className="border-b border-line">
                   <tr>
                     <th className="th">Cliente</th>
                     <th className="th">Projeto</th>
+                    {isAdmin && <th className="th">Responsável</th>}
                     <th className="th">Início</th>
                     <th className="th text-right">Valor total</th>
                     <th className="th w-48">Recebimento</th>
@@ -126,6 +146,7 @@ export default function ProjetosPage() {
                         <p className="text-xs tabular-nums text-muted">{formatCNPJ(p.cnpj)}</p>
                       </td>
                       <td className="td whitespace-nowrap">{p.project_type}</td>
+                      {isAdmin && <td className="td whitespace-nowrap text-muted">{p.owner_name ?? "Sem responsável"}</td>}
                       <td className="td whitespace-nowrap tabular-nums text-muted">{formatDate(p.start_date)}</td>
                       <td className="td text-right font-semibold tabular-nums">{formatBRL(p.total_value)}</td>
                       <td className="td">

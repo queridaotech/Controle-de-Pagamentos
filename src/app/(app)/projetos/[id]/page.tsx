@@ -121,7 +121,7 @@ export default function ProjetoDetalhePage({ params }: { params: Promise<{ id: s
       </Link>
       <PageHeader
         title={project.project_type}
-        subtitle={`${project.client_name} · CNPJ ${formatCNPJ(project.cnpj)} · início ${formatDate(project.start_date)}`}
+        subtitle={`${project.client_name} · CNPJ ${formatCNPJ(project.cnpj)} · início ${formatDate(project.start_date)}${project.owner_name ? ` · responsável ${project.owner_name}` : ""}`}
         actions={
           <>
             <Button variant="outline" onClick={() => setEditing(true)}>

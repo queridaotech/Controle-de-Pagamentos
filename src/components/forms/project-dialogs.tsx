@@ -2,7 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { getSupabase } from "@/lib/supabase/client";
-import { rpc } from "@/lib/data";
+import { fetchProfiles, rpc } from "@/lib/data";
+import { useQuery } from "@/lib/hooks";
+import { useAuth } from "../auth";
 import { addDaysISO, formatBRL, formatCNPJ, formatDate, parseMoney, todayISO } from "@/lib/format";
 import { applyPercents, fromCents, generateSchedule, splitCents, toCents, validateSchedule, type ScheduleRow } from "@/lib/installments";
 import { friendlyError } from "@/lib/utils";
@@ -16,6 +18,28 @@ import { EMPTY_INVOICE, InvoiceFields, type InvoiceValue } from "./invoice-field
 
 const round4 = (n: number) => Math.round(n * 10000) / 10000;
 const CUSTOM = "custom";
+
+/** Responsáveis possíveis (usuários ativos). Só administradores listam todos os perfis. */
+function useOwners() {
+  const { isAdmin, profile } = useAuth();
+  const { data } = useQuery(async () => (isAdmin ? (await fetchProfiles()).filter((p) => p.active) : []), [isAdmin]);
+  const owners = (data ?? []).map((p) => ({ id: p.id, label: p.full_name?.trim() || p.email || "Usuário" }));
+  return { isAdmin, selfId: profile?.id ?? "", owners };
+}
+
+function OwnerField({ value, onChange, owners }: { value: string; onChange: (v: string) => void; owners: { id: string; label: string }[] }) {
+  return (
+    <Field label="Responsável pelo projeto">
+      <Select value={value} onChange={(e) => onChange(e.target.value)}>
+        {owners.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.label}
+          </option>
+        ))}
+      </Select>
+    </Field>
+  );
+}
 
 /* ===========================================================================
  * Novo projeto: dados comerciais + cronograma de parcelas gerado automaticamente
@@ -38,6 +62,9 @@ export function ProjectDialog({
   const toast = useToast();
   const activeConditions = useMemo(() => conditions.filter((c) => c.active), [conditions]);
   const projectTypes = useProjectTypes();
+  const { isAdmin, selfId, owners } = useOwners();
+  const [ownerSel, setOwnerSel] = useState("");
+  const ownerId = ownerSel || selfId;
 
   const [clientId, setClientId] = useState("");
   const [typeSel, setType] = useState<ProjectType>("");
@@ -61,6 +88,7 @@ export function ProjectDialog({
     if (!open) return;
     setClientId(defaultClientId ?? "");
     setType("");
+    setOwnerSel("");
     setStartDate(todayISO());
     setFirstDue(todayISO());
     setFirstDueTouched(false);
@@ -122,6 +150,10 @@ export function ProjectDialog({
           warn = `Projeto criado, mas a Nota Fiscal não foi salva (${friendlyError(e)}). Anexe novamente na página do projeto.`;
         }
       }
+      if (isAdmin && ownerId && ownerId !== selfId) {
+        const { error: ownErr } = await getSupabase().from("projects").update({ owner_id: ownerId }).eq("id", id);
+        if (ownErr) warn = `${warn ? warn + " " : ""}Projeto criado, mas não foi possível definir o responsável (${friendlyError(ownErr)}). Ajuste em Editar.`;
+      }
       if (warn) toast.error(warn);
       else toast.ok("Projeto criado e parcelas geradas.");
       onSaved(id);
@@ -168,6 +200,7 @@ export function ProjectDialog({
             ))}
           </Select>
         </Field>
+        {isAdmin && owners.length > 0 && <OwnerField value={ownerId} onChange={setOwnerSel} owners={owners} />}
         <Field label="Data de início">
           <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
         </Field>
@@ -215,6 +248,8 @@ export function ProjectDialog({
 export function EditProjectDialog({ project, onClose, onSaved }: { project: ProjectRow | null; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
   const projectTypes = useProjectTypes();
+  const { isAdmin, owners } = useOwners();
+  const [ownerId, setOwnerId] = useState("");
   const [type, setType] = useState<ProjectType>("");
   const [status, setStatus] = useState<ProjectRow["status"]>("ativo");
   const [startDate, setStartDate] = useState("");
@@ -226,6 +261,7 @@ export function EditProjectDialog({ project, onClose, onSaved }: { project: Proj
   useEffect(() => {
     if (!project) return;
     setType(project.project_type);
+    setOwnerId(project.owner_id ?? "");
     setStatus(project.status);
     setStartDate(project.start_date);
     setNotes(project.notes ?? "");
@@ -256,7 +292,7 @@ export function EditProjectDialog({ project, onClose, onSaved }: { project: Proj
       }
       const { error } = await getSupabase()
         .from("projects")
-        .update({ project_type: type, status, start_date: startDate, notes: notes.trim() || null, invoice_number: invoice.number.trim() || null, invoice_file_path: path, invoice_file_name: name })
+        .update({ ...(isAdmin && ownerId && ownerId !== project.owner_id ? { owner_id: ownerId } : {}), project_type: type, status, start_date: startDate, notes: notes.trim() || null, invoice_number: invoice.number.trim() || null, invoice_file_path: path, invoice_file_name: name })
         .eq("id", project.id);
       if (error) {
         if (invoice.file && path) await removeInvoiceFile(path); // desfaz o upload órfão
@@ -298,6 +334,7 @@ export function EditProjectDialog({ project, onClose, onSaved }: { project: Proj
             ))}
           </Select>
         </Field>
+        {isAdmin && owners.length > 0 && <OwnerField value={ownerId} onChange={setOwnerId} owners={owners} />}
         <Field label="Situação">
           <Select value={status} onChange={(e) => setStatus(e.target.value as ProjectRow["status"])}>
             <option value="ativo">Ativo</option>
